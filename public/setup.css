@@ -983,9 +983,10 @@ input[type="range"]::-webkit-slider-thumb {
   color: var(--app);
 }
 
-/* A screen keeps its own dark chrome whatever the OS theme is doing. Flat by
-   design: a checker reads as "nothing behind it", and two flat tones are a
-   harder test of the card's legibility than a lit gradient would be. */
+/* A screen keeps its own dark chrome whatever the OS theme is doing. A
+   checker reads as "nothing behind it", two flat tones are a harsh test of
+   the card's legibility, and the scene is something like real footage: a
+   busy picture, bright sky and dark grass, for seeing glass in context. */
 .screen {
   position: relative;
   flex: none;
@@ -1011,6 +1012,21 @@ input[type="range"]::-webkit-slider-thumb {
   background: #d6d1c4;
 }
 
+/* Stored at its true 256×144 and scaled up here; pixelated keeps every pixel
+   a crisp square at whatever size the monitor is. On a layer of its own,
+   first in the screen, because image-rendering would otherwise also apply
+   to the scaled-down preview frame and make the card blocky. */
+.screen[data-backdrop="scene"] { background: #49ad4e; }
+
+.screen[data-backdrop="scene"]::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: url("/scene.webp") center / cover no-repeat;
+  image-rendering: pixelated;
+  pointer-events: none;
+}
+
 /* Safe-area marks, the way a broadcast monitor frames its picture. */
 .crop {
   position: absolute;
@@ -1021,7 +1037,8 @@ input[type="range"]::-webkit-slider-thumb {
   pointer-events: none;
 }
 
-.screen[data-backdrop="bright"] .crop {
+.screen[data-backdrop="bright"] .crop,
+.screen[data-backdrop="scene"] .crop {
   border-color: rgb(0 0 0 / 0.24);
 }
 

@@ -5,18 +5,17 @@
 
    1. In OBS the browser source is composited over video *outside* the page, so
       the page can never see the footage behind it. backdrop-filter has no
-      footage to blur. What it CAN blur is another layer inside the page — so
-      the glass surface puts the album art behind the card and refracts that.
-      The colour is real light off the artwork, not a swatch painted on trim.
-   2. OBS 30.x still ships CEF/Chromium 103, so no color-mix(), :has(), oklch()
-      or CSS nesting. Colours are RGB triplets consumed through rgb(x / a).
-      backdrop-filter is fine (Chrome 76+), as are filter, mask and aspect-ratio.
+      footage to blur. So glass is see-through, and OBS shows the real footage
+      behind it; the colour in the pane is the album art itself, diffused into
+      it, not a swatch painted on trim.
+   2. OBS 31 or newer. Colours are RGB triplets consumed through rgb(x / a), so
+      overlay.js can swap in the sleeve's values as plain numbers.
    3. Legibility over arbitrary footage. Every surface has to stay readable over
       a white sky and a black cave, which is what the shadows and scrims are for.
 
    Structure:  .stage > .frame > (.bloom + .glass + .card)
-   The bloom is the artwork again, scaled and blurred. On glass it spills past
-   the card; on bleed it is clipped to it; on bare it is switched off. The glass
+   The bloom is the artwork again, stretched and blurred. On glass and bleed it
+   is clipped to the card; on bare it is switched off. The glass
    is the panel's material, a sibling under the card rather than the card
    itself, so nothing the card holds is drawn through backdrop-filter.
    --------------------------------------------------------------------------- */
@@ -27,6 +26,9 @@
   --chalk: 242 244 243;
   --dim: 138 146 153;
   --accent: 217 169 76; /* amber fallback; replaced per-track from the artwork */
+  /* A near-black of the artwork's main hue (overlay.js), for scrims and
+     halos; neutral ink for sleeves with no colour to speak of. */
+  --deep: 11 13 16;
   --shadow: 0 0 0;
 
   /* Bahnschrift ships with Windows 10+ — a DIN-like industrial face that keeps
@@ -191,6 +193,10 @@ body {
 
 .art.is-empty .art__empty { opacity: 1; }
 
+/* The dark fill is only for the empty placeholder. Behind a loaded sleeve it
+   shows through the anti-aliased rounded corners as a thin grey fringe. */
+.art:not(.is-empty) { background: transparent; }
+
 /* ------------------------------------------------------------------ track text */
 
 .meta {
@@ -318,56 +324,80 @@ body {
 
 /* ============================================================ surface: glass
 
-   A translucent panel over the blurred artwork. backdrop-filter does the
-   refraction, an inset top highlight gives the specular edge, and the shadow is
-   split into a tight contact shadow plus a wide ambient one — a single big soft
-   drop shadow is the thing that reads as a sticker floating on the stream.
+   A pane of glass with the sleeve diffused into it, lit from above. The cover
+   is stretched over the whole pane and blurred until only its light is left,
+   and the pane holds that light most densely at the top edge, thins it to
+   nearly clear through the middle, and gathers it again at the bottom.
+
+   It is see-through on purpose. OBS composites the page's transparency over
+   the footage, so the game really does show through the clear middle, which
+   no blur could manage: the page never sees the footage to blur it. A wash of
+   the sleeve's deep colour and a halo on the type keep it legible there.
+
+   The bloom is the diffused sleeve. It fills the frame and runs past it so
+   the blur has real pixels at the edges; the frame clips it to the pane.
    ============================================================================ */
 
 body[data-surface="glass"] {
-  --pad: 34px;
+  --pad: 18px;
   --radius: 22px;
-  --rail: var(--chalk) / 0.34;
+  --rail: var(--chalk) / 0.40;
 }
 
+body[data-surface="glass"] .frame {
+  overflow: hidden;
+  border-radius: var(--radius);
+  background: rgb(var(--deep) / 0.24);
+}
+
+/* Stretched, not cropped, so every part of the cover lands somewhere on the
+   pane: its top lights the top edge, its bottom the bottom. */
 body[data-surface="glass"] .bloom {
-  inset: -34px -26px;
-  filter: blur(34px) saturate(190%);
-  -webkit-mask-image: radial-gradient(closest-side, #000 42%, transparent 100%);
-  mask-image: radial-gradient(closest-side, #000 42%, transparent 100%);
+  inset: -24px;
+  background-size: 100% 100%;
+  filter: blur(18px) saturate(150%) brightness(calc(0.86 * var(--diffuse, 1)));
+  -webkit-mask-image: linear-gradient(180deg, #000 0%, rgb(0 0 0 / 0.82) 24%, rgb(0 0 0 / 0.36) 52%, rgb(0 0 0 / 0.5) 74%, rgb(0 0 0 / 0.9) 100%);
+  mask-image: linear-gradient(180deg, #000 0%, rgb(0 0 0 / 0.82) 24%, rgb(0 0 0 / 0.36) 52%, rgb(0 0 0 / 0.5) 74%, rgb(0 0 0 / 0.9) 100%);
 }
 
-/* The tint is a floor, not a wash: a white or neon sleeve would otherwise light
-   the panel bright enough to swallow the type. Saturation stays high so the hue
-   still reads, while the flat ink layer guarantees contrast under the text
-   whatever the cover happens to be. */
+/* Only the pane's edge: a thin rim, the bright line where the top catches
+   the light, and a shadow just under it where the glass is thickest. */
 body[data-surface="glass"] .glass {
   display: block;
-  background: rgb(var(--ink) / 0.44);
-  -webkit-backdrop-filter: blur(26px) saturate(195%) brightness(0.85);
-  backdrop-filter: blur(26px) saturate(195%) brightness(0.85);
   box-shadow:
-    inset 0 1px 0 rgb(255 255 255 / 0.34),
-    inset 0 0 0 1px rgb(255 255 255 / 0.07),
-    inset 0 -1px 0 rgb(0 0 0 / 0.30),
-    0 2px 6px -2px rgb(var(--shadow) / 0.55),
-    0 20px 44px -18px rgb(var(--shadow) / 0.70);
+    inset 0 1px 0 rgb(255 255 255 / 0.45),
+    inset 0 0 0 1px rgb(255 255 255 / 0.14),
+    inset 0 3px 7px -3px rgb(var(--deep) / 0.55),
+    inset 0 -1px 0 rgb(255 255 255 / 0.12);
 }
 
-body[data-surface="glass"] .card__sheen {
-  opacity: 1;
-  background: linear-gradient(
-    148deg,
-    rgb(255 255 255 / 0.15) 0%,
-    rgb(255 255 255 / 0.05) 24%,
-    rgb(255 255 255 / 0) 54%
-  );
+/* The type is held up in two parts. A tight shadow on each line gives the
+   glyph edges contrast. The wide, soft halo goes on the whole text block
+   instead: the title and artist each sit in a box that crops (so a long title
+   can pan and a long artist can end in "…"), and a halo drawn inside those
+   boxes got cut off at their edges and showed as a dark rectangle. Drawn on
+   the block, it follows the letters and is never clipped. */
+body[data-surface="glass"] .title,
+body[data-surface="glass"] .subtitle,
+body[data-surface="glass"] .time {
+  text-shadow: 0 1px 2px rgb(var(--deep) / 0.8);
 }
 
+body[data-surface="glass"] .meta {
+  filter: drop-shadow(0 0 7px rgb(var(--deep) / 0.55));
+}
+
+body[data-surface="glass"] .subtitle { color: rgb(var(--chalk) / 0.78); }
+
+body[data-surface="glass"] .scale__ticks,
+body[data-surface="glass"] .scale__head {
+  filter: drop-shadow(0 1px 1.5px rgb(var(--deep) / 0.7));
+}
+
+/* No ring around the sleeve: over the diffused cover it reads as a grey
+   outline. The shadow alone lifts it off the pane. */
 body[data-surface="glass"] .art {
-  box-shadow:
-    0 0 0 1px rgb(255 255 255 / 0.10),
-    0 6px 14px -6px rgb(var(--shadow) / 0.7);
+  box-shadow: 0 6px 14px -6px rgb(var(--shadow) / 0.7);
 }
 
 /* ============================================================= surface: bare
@@ -396,13 +426,17 @@ body[data-surface="bare"] .art {
 }
 
 /* Two shadows: a tight dark one for edge contrast on light footage, and a wide
-   soft one that acts as a halo so the glyphs never dissolve into busy frames. */
+   soft one that acts as a halo so the glyphs never dissolve into busy frames.
+   The halo is on the whole text block, not each line, for the reason given
+   under glass: the lines' cropping boxes would cut it into rectangles. */
 body[data-surface="bare"] .title,
 body[data-surface="bare"] .subtitle,
 body[data-surface="bare"] .time {
-  text-shadow:
-    0 1px 2px rgb(var(--shadow) / 0.92),
-    0 0 14px rgb(var(--shadow) / 0.65);
+  text-shadow: 0 1px 2px rgb(var(--shadow) / 0.92);
+}
+
+body[data-surface="bare"] .meta {
+  filter: drop-shadow(0 0 7px rgb(var(--shadow) / 0.7));
 }
 
 body[data-surface="bare"] .subtitle { color: rgb(var(--chalk) / 0.72); }
@@ -436,20 +470,25 @@ body[data-surface="bleed"] .frame {
 /* Saturation carries the colour instead of exposure. Darkening the artwork to
    make room for the scrim is what turns a red sleeve into grey mud, so the
    brightness cut stays shallow and the scrim does the legibility work. */
+/* The whole sleeve spread across the card, stretched rather than cropped: a
+   wide card cropped to cover only ever showed a thin band through the middle
+   of the art. Blurred enough to sit behind type, not so much that its shapes
+   melt into one colour. */
 body[data-surface="bleed"] .bloom {
-  inset: 0;
-  filter: blur(30px) saturate(215%) brightness(0.88);
-  /* Scaled up so the blur samples real pixels instead of smearing the edges. */
-  transform: scale(1.5);
+  inset: -24px;
+  background-size: 100% 100%;
+  filter: blur(20px) saturate(170%) brightness(calc(0.9 * var(--diffuse, 1)));
 }
 
 /* Two stops, not three. A gentle falloff keeps the whole panel one tinted
-   surface; a steep one leaves the thin end looking washed out and unfinished. */
+   surface; a steep one leaves the thin end looking washed out and unfinished.
+   The scrim is a near-black of the sleeve's own hue, not neutral ink: neutral
+   over colour is what turned a red sleeve into grey mud. */
 body[data-surface="bleed"] .card {
   background: linear-gradient(
     100deg,
-    rgb(var(--ink) / 0.86) 0%,
-    rgb(var(--ink) / 0.62) 100%
+    rgb(var(--deep) / 0.86) 0%,
+    rgb(var(--deep) / 0.56) 100%
   );
 }
 
@@ -475,46 +514,55 @@ body[data-paused="true"] .scale__head {
   opacity: 0.45;
 }
 
-/* -------------------------------------------------------------- layout: strip */
+/* -------------------------------------------------------------- layout: strip
+
+   A slim lower-third: the sleeve inset by the same 10px all round, so the
+   card's corner is the sleeve's corner plus that inset and the two curves run
+   parallel. Title over artist on the left, then the ruler takes all the width
+   that's left, so there's no dead gap in the middle of the bar. The grid does
+   it without changing the markup, and the title column still gives way to a
+   long title (which pans, as on the other layouts) before the ruler shrinks
+   past a readable width.
+   ---------------------------------------------------------------------------- */
+
+body[data-layout="strip"]:not([data-surface="bare"]) { --radius: 18px; }
 
 body[data-layout="strip"] .card {
-  width: var(--w, 552px);
-  gap: 13px;
-  padding: 11px 16px;
+  width: var(--w, 520px);
+  gap: 14px;
+  padding: 10px 18px 10px 10px;
 }
 
 body[data-surface="bare"][data-layout="strip"] .card { padding: 0; }
 
-body[data-layout="strip"] .art { width: 38px; height: 38px; border-radius: 5px; }
+body[data-layout="strip"] .art { width: 48px; height: 48px; border-radius: 8px; }
+body[data-surface="bare"][data-layout="strip"] .art { border-radius: 5px; }
 
 body[data-layout="strip"] .meta {
-  display: flex;
+  display: grid;
+  grid-template-columns: minmax(0, max-content) minmax(190px, 1fr);
+  column-gap: 20px;
   align-items: center;
-  gap: 13px;
 }
 
-body[data-layout="strip"] .clip { flex: 0 1 auto; min-width: 0; }
-body[data-layout="strip"] .title { font-size: 17px; }
+body[data-layout="strip"] .clip { grid-column: 1; grid-row: 1; }
+body[data-layout="strip"] .title { font-size: 18px; line-height: 1.1; }
 
 body[data-layout="strip"] .subtitle {
-  flex: 0 1 auto;
-  min-width: 0;
-  margin: 0;
+  grid-column: 1;
+  grid-row: 2;
+  margin: 2px 0 0;
   font-size: 13px;
 }
 
-body[data-layout="strip"] .subtitle::before {
-  content: "\00b7";
-  margin-right: 11px;
-  opacity: 0.5;
-}
-
 body[data-layout="strip"] .transport {
-  flex: 0 0 auto;
-  margin: 0 0 0 auto;
+  grid-column: 2;
+  grid-row: 1 / span 2;
+  align-items: center;
+  margin: 0;
 }
 
-body[data-layout="strip"] .scale { width: 128px; flex: none; height: 8px; }
+body[data-layout="strip"] .scale { flex: 1 1 auto; height: 8px; }
 
 /* -------------------------------------------------------------- layout: stack */
 
@@ -551,34 +599,27 @@ body[data-align="right"][data-layout="strip"] .transport {
   flex-direction: row-reverse;
 }
 
-body[data-align="right"][data-layout="strip"] .meta { flex-direction: row-reverse; }
-body[data-align="right"][data-layout="strip"] .transport { margin: 0 auto 0 0; }
+body[data-align="right"][data-layout="strip"] .card { padding: 10px 10px 10px 18px; }
+body[data-surface="bare"][data-align="right"][data-layout="strip"] .card { padding: 0; }
 
-body[data-align="right"][data-layout="strip"] .subtitle::before {
-  margin-right: 0;
-  margin-left: 11px;
+body[data-align="right"][data-layout="strip"] .meta {
+  grid-template-columns: minmax(190px, 1fr) minmax(0, max-content);
 }
+
+body[data-align="right"][data-layout="strip"] .clip,
+body[data-align="right"][data-layout="strip"] .subtitle { grid-column: 2; }
+body[data-align="right"][data-layout="strip"] .transport { grid-column: 1; }
 
 body[data-align="right"] .title,
 body[data-align="right"] .subtitle { text-align: right; }
 
 body[data-align="right"] .title { margin-left: auto; }
 
-/* The glass sheen tracks the light source, so it flips with the card. */
-body[data-align="right"][data-surface="glass"] .card__sheen {
-  background: linear-gradient(
-    212deg,
-    rgb(255 255 255 / 0.15) 0%,
-    rgb(255 255 255 / 0.05) 24%,
-    rgb(255 255 255 / 0) 54%
-  );
-}
-
 body[data-align="right"][data-surface="bleed"] .card {
   background: linear-gradient(
     260deg,
-    rgb(var(--ink) / 0.86) 0%,
-    rgb(var(--ink) / 0.62) 100%
+    rgb(var(--deep) / 0.86) 0%,
+    rgb(var(--deep) / 0.56) 100%
   );
 }
 
@@ -595,46 +636,46 @@ body[data-theme="paper"] {
   --dim: 106 112 118;
   --accent: 176 108 36;
   --shadow: 42 38 32;
+  --deep: 247 246 243;
   --rail: var(--chalk) / 0.28;
 }
 
-/* Light glass reflects rather than absorbs, so the panel brightens what is
-   behind it instead of darkening it, and the specular edge inverts. */
+/* On paper the pane is pale glass: the same pour of colour, lighter, with a
+   white edge, and dark type held up by a light halo instead of a dark one. */
 body[data-theme="paper"][data-surface="glass"] .glass {
-  background: rgb(var(--ink) / 0.58);
-  -webkit-backdrop-filter: blur(26px) saturate(180%) brightness(1.35);
-  backdrop-filter: blur(26px) saturate(180%) brightness(1.35);
   box-shadow:
-    inset 0 1px 0 rgb(255 255 255 / 0.75),
-    inset 0 0 0 1px rgb(255 255 255 / 0.35),
-    0 2px 6px -2px rgb(var(--shadow) / 0.22),
-    0 20px 44px -18px rgb(var(--shadow) / 0.30);
+    inset 0 1px 0 rgb(255 255 255 / 0.85),
+    inset 0 0 0 1px rgb(255 255 255 / 0.45);
+}
+
+body[data-theme="paper"][data-surface="glass"] .bloom {
+  filter: blur(18px) saturate(140%) brightness(calc(0.9 * var(--diffuse, 1)));
 }
 
 body[data-theme="paper"][data-surface="glass"] .art {
-  box-shadow:
-    0 0 0 1px rgb(var(--shadow) / 0.12),
-    0 6px 14px -6px rgb(var(--shadow) / 0.35);
+  box-shadow: 0 6px 14px -6px rgb(var(--shadow) / 0.35);
 }
 
 body[data-theme="paper"][data-surface="bleed"] .bloom {
-  filter: blur(26px) saturate(150%) brightness(1.28);
+  filter: blur(20px) saturate(150%) brightness(calc(0.95 * var(--diffuse, 1)));
 }
 
 body[data-theme="paper"][data-surface="bare"] .title,
 body[data-theme="paper"][data-surface="bare"] .subtitle,
 body[data-theme="paper"][data-surface="bare"] .time {
-  text-shadow:
-    0 1px 2px rgb(255 255 255 / 0.85),
-    0 0 14px rgb(255 255 255 / 0.75);
+  text-shadow: 0 1px 2px rgb(255 255 255 / 0.85);
+}
+
+body[data-theme="paper"][data-surface="bare"] .meta {
+  filter: drop-shadow(0 0 7px rgb(255 255 255 / 0.8));
 }
 
 /* -------------------------------------------------------------------- optional */
 
 body[data-art="off"] .art { display: none; }
 
-/* Without artwork there is nothing to bloom, so glass falls back to a plain
-   tint rather than refracting an empty layer. */
+/* Without artwork there is nothing to diffuse: glass is left a clear pane with
+   its deep wash, and bleed its scrim. */
 body[data-art="off"] .bloom { display: none; }
 
 /* ------------------------------------------------------------------- animation
@@ -660,7 +701,6 @@ body[data-art="off"] .bloom { display: none; }
 .is-enter .subtitle { animation: rise 300ms var(--ease) 60ms both; }
 .is-enter .transport { animation: rise 300ms var(--ease) 110ms both; }
 
-body[data-surface="glass"] .is-enter .card__sheen,
 body[data-surface="bleed"] .is-enter .card__sheen {
   animation: sheen-sweep 620ms var(--ease) both;
 }
