@@ -171,8 +171,8 @@
       </div>
       <div class="body">
         <h2 class="cell__title">How the card looks</h2>
-        <p class="cell__note">Nothing here is stored in the app — each change is written into the
-          overlay URL, so the URL <em>is</em> the configuration.</p>
+        <p class="cell__note">Changes save as you make them and show in OBS straight away —
+          no new link, no refresh.</p>
 
         <div class="field field--stack">
           <span class="field__label">Surface</span>
@@ -388,7 +388,8 @@
       <div class="strip"><span>05 · Output</span><span class="mono" id="stepSize">—</span></div>
       <div class="body">
         <h2 class="cell__title">Add it to OBS</h2>
-        <p class="cell__note">One URL, pasted into an OBS <em>Browser</em> source.</p>
+        <p class="cell__note">One URL, pasted into an OBS <em>Browser</em> source once. It stays the
+          same whatever you change in Design.</p>
 
         <div class="copy">
           <input class="input input--mono" type="text" id="overlayUrl" readonly spellcheck="false"
@@ -401,7 +402,8 @@
           <li>Set the source to the size shown above.</li>
           <li>Leave <em>Shutdown source when not visible</em> off, so the card keeps its connection.</li>
           <li><em>Custom CSS</em> can stay empty — the page is already transparent.</li>
-          <li>After any change here, right-click the source and choose <em>Refresh cache of current page</em>.</li>
+          <li>If the source's URL has anything after the <code>/</code>, it's a link from an older
+            version that fixes the look in place. Paste this one over it to follow changes live.</li>
         </ol>
       </div>
     </section>

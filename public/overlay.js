@@ -33,43 +33,65 @@ const clamp = (value, min, max) => Math.min(max, Math.max(min, value));
 
 // ------------------------------------------------------------------- parameters
 
+/* The style comes from the app, live: the setup page saves it and every open
+   overlay follows within a moment, so the OBS link never changes. A key in the
+   URL still wins over the saved style. Links from before the style was saved
+   carry every choice that way and keep looking as they did, and the setup
+   page's monitor uses it to keep the card on screen while idle or paused. */
+
 const search = new URLSearchParams(location.search);
 
-const pick = (key, allowed, fallback) => {
-  const value = (search.get(key) ?? '').toLowerCase();
-  return allowed.includes(value) ? value : fallback;
+const CHOICES = {
+  layout: ['transport', 'strip', 'stack'],
+  surface: ['glass', 'bare', 'bleed'],
+  theme: ['ink', 'paper'],
+  align: ['left', 'right'],
+  idle: ['hide', 'show'],
+  paused: ['dim', 'show', 'hide'],
+  ticks: ['on', 'off'],
+  art: ['on', 'off'],
 };
 
-const params = {
-  layout: pick('layout', ['transport', 'strip', 'stack'], 'transport'),
-  surface: pick('surface', ['glass', 'bare', 'bleed'], 'glass'),
-  theme: pick('theme', ['ink', 'paper'], 'ink'),
-  align: pick('align', ['left', 'right'], 'left'),
-  idle: pick('idle', ['hide', 'show'], 'hide'),
-  paused: pick('paused', ['dim', 'show', 'hide'], 'dim'),
-  ticks: pick('ticks', ['on', 'off'], 'on'),
-  art: pick('art', ['on', 'off'], 'on'),
-  scale: clamp(Number.parseFloat(search.get('scale') ?? '1') || 1, 0.4, 4),
-  width: Number.parseInt(search.get('width') ?? '', 10),
-  accent: (search.get('accent') ?? 'auto').toLowerCase(),
-};
+let params = {};
+let fixedAccent = null;
 
-Object.assign(document.body.dataset, {
-  layout: params.layout,
-  surface: params.surface,
-  theme: params.theme,
-  align: params.align,
-  art: params.art,
-  paused: 'false',
-});
-
-document.documentElement.style.setProperty('--scale', String(params.scale));
-if (Number.isFinite(params.width)) {
-  document.body.style.setProperty('--w', `${clamp(params.width, 160, 1600)}px`);
+function resolveParams(saved) {
+  const raw = (key) => String(search.get(key) ?? saved[key] ?? '').toLowerCase();
+  const next = {};
+  for (const [key, allowed] of Object.entries(CHOICES)) {
+    next[key] = allowed.includes(raw(key)) ? raw(key) : allowed[0];
+  }
+  next.scale = clamp(Number.parseFloat(raw('scale')) || 1, 0.4, 4);
+  next.width = Number.parseInt(raw('width'), 10);
+  next.accent = raw('accent') || 'auto';
+  return next;
 }
 
-const fixedAccent = parseHex(params.accent);
-if (fixedAccent) document.body.style.setProperty('--accent', fixedAccent.join(' '));
+function applyParams(saved) {
+  params = resolveParams(saved);
+
+  Object.assign(document.body.dataset, {
+    layout: params.layout,
+    surface: params.surface,
+    theme: params.theme,
+    align: params.align,
+    art: params.art,
+  });
+
+  document.documentElement.style.setProperty('--scale', String(params.scale));
+  if (Number.isFinite(params.width)) {
+    document.body.style.setProperty('--w', `${clamp(params.width, 160, 1600)}px`);
+  } else {
+    document.body.style.removeProperty('--w');
+  }
+
+  fixedAccent = parseHex(params.accent);
+  if (fixedAccent) document.body.style.setProperty('--accent', fixedAccent.join(' '));
+  else if (lastArt) applyAccent(lastArt); // the theme sets how light the accent is
+  else document.body.style.removeProperty('--accent');
+}
+
+document.body.dataset.paused = 'false';
 
 function parseHex(value) {
   const match = /^#?([\da-f]{3}|[\da-f]{6})$/i.exec(value.trim());
@@ -192,7 +214,10 @@ function accentFromArt(img, theme) {
   return hslToRgb(hue, saturation, lightness);
 }
 
+let lastArt = null; // the decoded sleeve, so a theme change can re-derive its colour
+
 function applyAccent(img) {
+  lastArt = img;
   if (fixedAccent) return;
   const rgb = accentFromArt(img, params.theme);
   if (rgb) document.body.style.setProperty('--accent', rgb.join(' '));
@@ -345,6 +370,7 @@ let frontLayer = artA;
 
 function setArt(url) {
   if (!url) {
+    lastArt = null;
     artEl.classList.add('is-empty');
     artA.classList.remove('is-front');
     artB.classList.remove('is-front');
@@ -471,6 +497,71 @@ function listen() {
   });
 }
 
+// ------------------------------------------------------------------------ style
+
+/** A new style from the app: restyle in place, then redraw what depends on size. */
+function restyle(saved) {
+  applyParams(saved);
+  // Hiding while idle or paused may have changed, so run the last frame again.
+  if (state) apply(state);
+  requestAnimationFrame(() => {
+    paintScale(state?.item?.durationMs ?? 0);
+    fitTitle();
+    updateProgress();
+    // The setup page's monitor measures the card again after each change.
+    if (window.parent !== window) window.parent.postMessage({ jammy: 'styled' }, location.origin);
+  });
+}
+
+/**
+ * Follow the saved style. The first one arrives before anything is drawn, so
+ * the card never shows in the default style for a moment first. If the app
+ * can't be reached at all the defaults (and the URL) are used.
+ */
+function followStyle(ready) {
+  let started = false;
+  const first = () => {
+    if (started) return;
+    started = true;
+    ready();
+  };
+  const take = (saved) => {
+    restyle(saved && typeof saved === 'object' ? saved : {});
+    first();
+  };
+  setTimeout(() => {
+    if (!started) take({});
+  }, 1500);
+
+  if (!window.EventSource) {
+    let last = '';
+    const poll = async () => {
+      try {
+        const res = await fetch('/api/style', { cache: 'no-store' });
+        const text = res.ok ? await res.text() : '{}';
+        if (text !== last) {
+          last = text;
+          take(JSON.parse(text));
+        }
+      } catch {
+        /* keep the current style */
+      }
+    };
+    poll();
+    setInterval(poll, 3000);
+    return;
+  }
+
+  const source = new EventSource('/style/events');
+  source.addEventListener('message', (event) => {
+    try {
+      take(JSON.parse(event.data));
+    } catch {
+      /* ignore a malformed frame */
+    }
+  });
+}
+
 // -------------------------------------------------------------------- demo mode
 
 /* ?demo=1 drives the overlay from invented tracks instead of the server. The
@@ -569,5 +660,8 @@ new ResizeObserver(() => {
 
 reduceMotion.addEventListener('change', fitTitle);
 
-if (search.get('demo')) startDemo();
-else listen();
+applyParams({});
+followStyle(() => {
+  if (search.get('demo')) startDemo();
+  else listen();
+});

@@ -14,9 +14,11 @@
    3. Legibility over arbitrary footage. Every surface has to stay readable over
       a white sky and a black cave, which is what the shadows and scrims are for.
 
-   Structure:  .stage > .frame > (.bloom + .card)
+   Structure:  .stage > .frame > (.bloom + .glass + .card)
    The bloom is the artwork again, scaled and blurred. On glass it spills past
-   the card; on bleed it is clipped to it; on bare it is switched off.
+   the card; on bleed it is clipped to it; on bare it is switched off. The glass
+   is the panel's material, a sibling under the card rather than the card
+   itself, so nothing the card holds is drawn through backdrop-filter.
    --------------------------------------------------------------------------- */
 
 :root {
@@ -86,7 +88,8 @@ body {
   transform: none;
 }
 
-.stage[data-state="empty"] .card { opacity: 0.5; }
+.stage[data-state="empty"] .card,
+.stage[data-state="empty"] .glass { opacity: 0.5; }
 
 /* Wraps bloom + card so the bloom can be positioned against the card's box
    without being clipped by it. Shrink-wraps as a flex item. */
@@ -107,6 +110,20 @@ body {
 }
 
 .bloom.is-lit { opacity: 1; }
+
+/* ------------------------------------------------------------------ the glass */
+
+/* Exactly the card's box (the frame shrink-wraps the card), and invisible
+   unless a surface gives it a material. */
+.glass {
+  position: absolute;
+  inset: 0;
+  z-index: 0;
+  display: none;
+  border-radius: var(--radius);
+  pointer-events: none;
+  transition: opacity 320ms var(--ease);
+}
 
 /* ------------------------------------------------------------------- the card */
 
@@ -129,7 +146,7 @@ body {
 .card__sheen {
   position: absolute;
   inset: 0;
-  z-index: 2;
+  z-index: 0; /* under the art and text: light on the panel, not on the sleeve */
   border-radius: inherit;
   pointer-events: none;
   opacity: 0;
@@ -324,7 +341,8 @@ body[data-surface="glass"] .bloom {
    the panel bright enough to swallow the type. Saturation stays high so the hue
    still reads, while the flat ink layer guarantees contrast under the text
    whatever the cover happens to be. */
-body[data-surface="glass"] .card {
+body[data-surface="glass"] .glass {
+  display: block;
   background: rgb(var(--ink) / 0.44);
   -webkit-backdrop-filter: blur(26px) saturate(195%) brightness(0.85);
   backdrop-filter: blur(26px) saturate(195%) brightness(0.85);
@@ -448,7 +466,8 @@ body[data-surface="bleed"] .art {
 
 /* ---------------------------------------------------------------------- paused */
 
-body[data-paused="true"] .card { opacity: 0.62; }
+body[data-paused="true"] .card,
+body[data-paused="true"] .glass { opacity: 0.62; }
 body[data-paused="true"] .bloom { opacity: 0.4; }
 
 body[data-paused="true"] .scale__head {
@@ -581,7 +600,7 @@ body[data-theme="paper"] {
 
 /* Light glass reflects rather than absorbs, so the panel brightens what is
    behind it instead of darkening it, and the specular edge inverts. */
-body[data-theme="paper"][data-surface="glass"] .card {
+body[data-theme="paper"][data-surface="glass"] .glass {
   background: rgb(var(--ink) / 0.58);
   -webkit-backdrop-filter: blur(26px) saturate(180%) brightness(1.35);
   backdrop-filter: blur(26px) saturate(180%) brightness(1.35);
@@ -657,7 +676,7 @@ body[data-surface="bleed"] .is-enter .card__sheen {
 .title.is-marquee { animation: marquee var(--marquee-dur, 13s) ease-in-out infinite; }
 
 @media (prefers-reduced-motion: reduce) {
-  .stage, .card, .art__layer, .art__empty, .bloom { transition-duration: 1ms; }
+  .stage, .card, .glass, .art__layer, .art__empty, .bloom { transition-duration: 1ms; }
 
   .is-enter .clip,
   .is-enter .subtitle,

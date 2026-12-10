@@ -14,6 +14,12 @@
            clipped to the card and becomes its background. -->
       <span class="bloom" id="bloom" aria-hidden="true"></span>
 
+      <!-- The glass panel itself, behind the card rather than on it. Whatever
+           sits inside an element with backdrop-filter gets drawn into that
+           element's filtered layer, and some Chromium builds (OBS's among
+           them) soften it there: the album art came out blurred. -->
+      <span class="glass" aria-hidden="true"></span>
+
       <article class="card">
         <span class="card__sheen" aria-hidden="true"></span>
 

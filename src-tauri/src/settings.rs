@@ -52,6 +52,31 @@ pub struct Settings {
     pub twitch_client_secret: String,
     #[serde(default)]
     pub requests: RequestSettings,
+    /// How the overlay looks: the setup page's Design choices. Kept here so
+    /// the overlay can follow changes live, and the OBS link stays the same.
+    /// Only the non-default choices are stored; see `overlay_style`.
+    #[serde(default, skip_serializing_if = "serde_json::Map::is_empty")]
+    pub overlay: serde_json::Map<String, serde_json::Value>,
+}
+
+/// The overlay's style keys, as the overlay and its URL name them.
+pub const STYLE_KEYS: [&str; 11] =
+    ["layout", "surface", "theme", "align", "ticks", "paused", "idle", "art", "scale", "width", "accent"];
+
+/// The style from the setup page, cut down to known keys holding short text.
+/// The overlay checks each value itself; this only keeps junk out of the file.
+pub fn overlay_style(body: &serde_json::Value) -> serde_json::Map<String, serde_json::Value> {
+    STYLE_KEYS
+        .iter()
+        .filter_map(|&key| {
+            let value = match &body[key] {
+                serde_json::Value::String(s) => s.trim().to_owned(),
+                serde_json::Value::Number(n) => n.to_string(),
+                _ => return None,
+            };
+            (!value.is_empty() && value.len() <= 16).then(|| (key.to_owned(), value.into()))
+        })
+        .collect()
 }
 
 /// Who may use !sr in chat. Channel points are open to anyone who can pay.
@@ -363,5 +388,24 @@ mod tests {
             vault.delete(name);
         }
         let _ = fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn overlay_style_keeps_known_short_values() {
+        let body = serde_json::json!({
+            "surface": "bleed",
+            "scale": 1.5,
+            "width": "",
+            "accent": "#ff00aa",
+            "theme": "a value far too long to be any real choice",
+            "art": false,
+            "script": "<x>",
+        });
+        let style = super::overlay_style(&body);
+        assert_eq!(serde_json::Value::Object(style), serde_json::json!({
+            "surface": "bleed",
+            "scale": "1.5",
+            "accent": "#ff00aa",
+        }));
     }
 }

@@ -1,8 +1,8 @@
 /* JammyLayer — overlay control runtime.
 
    Four jobs:
-     - turn the controls into an overlay URL, and mirror that URL into the
-       monitor so the preview is the same page OBS will load
+     - save the controls as the overlay's style, which the app sends to every
+       open overlay (OBS's and the monitor's) so changes show straight away
      - switch the monitor between your real Spotify playback and demo tracks,
        and light the tally when it is showing the real thing
      - report the true source size by measuring what the overlay actually
@@ -73,19 +73,72 @@ function currentSettings() {
   return settings;
 }
 
-/** Only non-default values go into the URL, so the string stays readable. */
-function buildQuery(settings) {
-  const query = new URLSearchParams();
+/** Only non-default values are saved, so a later change of default reaches everyone. */
+function styleOf(settings) {
+  const style = {};
   for (const [key, value] of Object.entries(settings)) {
-    if (value && value !== DEFAULTS[key]) query.set(key, value);
+    if (value && value !== DEFAULTS[key]) style[key] = value;
   }
-  return query;
+  return style;
+}
+
+/** The saved style into the controls, once, when the page opens. */
+function showStyle(saved) {
+  const settings = { ...DEFAULTS, ...saved };
+  for (const name of PARAMS) {
+    const input = document.querySelector(`input[name="${name}"][value="${settings[name]}"]`)
+      ?? document.querySelector(`input[name="${name}"][value="${DEFAULTS[name]}"]`);
+    if (input) input.checked = true;
+  }
+  scaleInput.value = settings.scale;
+  widthInput.value = settings.width;
+  accentInput.value = settings.accent;
+}
+
+// Nothing is saved until the saved style has been shown, or opening the page
+// would overwrite it with the controls' defaults.
+let styleLoaded = false;
+let savedStyle = '';
+let saving = Promise.resolve();
+
+function saveStyle(settings) {
+  if (!styleLoaded) return;
+  const body = JSON.stringify(styleOf(settings));
+  if (body === savedStyle) return;
+  savedStyle = body;
+  // One at a time, in order, so a fast slider can't land an older value last.
+  saving = saving.then(async () => {
+    try {
+      const res = await fetch('/api/style', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body,
+      });
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+    } catch {
+      savedStyle = ''; // try again on the next change
+    }
+  });
+}
+
+async function loadStyle() {
+  try {
+    const res = await fetch('/api/style', { cache: 'no-store' });
+    if (res.ok) {
+      const saved = await res.json();
+      showStyle(saved);
+      savedStyle = JSON.stringify(styleOf(currentSettings()));
+    }
+  } catch {
+    /* the defaults stay in the controls */
+  }
+  styleLoaded = true;
 }
 
 // ────────────────────────────────────────────────────────────── the monitor
 
-/* The monitor runs the same page OBS will, so it needs a card on screen at all
-   times — `idle` and `paused` hiding are neutralised in the preview only, and
+/* The monitor runs the same page OBS will, with the same live style, so it
+   needs a card on screen at all times — `idle` and `paused` hiding are neutralised in the preview only, and
    the Behaviour card says so. What changes between the two feeds is where the
    playback comes from: `demo=1` invents tracks, and without it the overlay
    opens its own /events stream and shows what you are really playing. */
@@ -127,17 +180,17 @@ function setLiveReady(ready) {
 
 function refresh() {
   const settings = currentSettings();
-  const query = buildQuery(settings);
-  const suffix = query.toString() ? `?${query}` : '';
+  saveStyle(settings);
 
   scaleOut.textContent = `${Number.parseFloat(settings.scale).toFixed(2)}×`;
   statScale.textContent = scaleOut.textContent;
   statSurface.textContent = SURFACE_LABEL[settings.surface] ?? settings.surface;
-  overlayUrl.value = `${location.origin}/${suffix}`;
-  openOverlay.href = `/${suffix}`;
+  // The link stays the same whatever the style: the overlay asks the app.
+  overlayUrl.value = `${location.origin}/`;
+  openOverlay.href = '/';
 
   const feed = activeFeed();
-  const monitor = new URLSearchParams(query);
+  const monitor = new URLSearchParams();
   monitor.set('idle', 'show');
   monitor.set('paused', 'show');
   if (feed === 'demo') monitor.set('demo', '1');
@@ -228,20 +281,32 @@ function fitAndMeasure(attempt = 0) {
   viewport.classList.add('is-ready');
 }
 
-/* Changing a setting reloads the frame, so several loads can be in flight while
-   someone drags the size slider. Each one stamps a generation and its own
-   passes check it before writing, otherwise a timer left over from the previous
-   card reports that card's size against the current one. */
+/* The frame reloads when the feed changes, and restyles itself in place when
+   the style does, which can happen many times a second while someone drags
+   the size slider. Each round stamps a generation and its own passes check it
+   before writing, otherwise a timer left over from the previous card reports
+   that card's size against the current one. */
 let loadGen = 0;
 
-preview.addEventListener('load', () => {
+function measureSoon({ reset = false } = {}) {
   const gen = (loadGen += 1);
+  // A smaller card must not keep the frame a bigger one grew.
+  if (reset) resetFrame();
   // The first artwork decode lands after the load event, and the demo sleeves
   // are painted on a canvas at startup, so measure again once it has settled.
   const pass = () => { if (gen === loadGen) fitAndMeasure(); };
   requestAnimationFrame(pass);
   setTimeout(pass, 160);
   setTimeout(pass, 500);
+}
+
+preview.addEventListener('load', () => measureSoon());
+
+// The overlay says when it has taken a new style.
+window.addEventListener('message', (event) => {
+  if (event.origin === location.origin && event.source === preview.contentWindow && event.data?.jammy === 'styled') {
+    measureSoon({ reset: true });
+  }
 });
 
 window.addEventListener('resize', () => {
@@ -1103,5 +1168,7 @@ if (window.__TAURI__?.window) {
 }
 
 markSection();
-syncSwatch();
-refresh();
+loadStyle().then(() => {
+  syncSwatch();
+  refresh();
+});

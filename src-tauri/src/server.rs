@@ -21,10 +21,11 @@ use axum::response::{IntoResponse, Response};
 use futures_util::{StreamExt, stream};
 use serde_json::{Value, json};
 use tauri::AppHandle;
+use tokio::sync::broadcast;
 use tokio_stream::wrappers::BroadcastStream;
 
 use crate::requests::Requests;
-use crate::settings::Store;
+use crate::settings::{Store, overlay_style};
 use crate::spotify::Spotify;
 use crate::twitch::{Seat, Twitch};
 
@@ -39,6 +40,8 @@ pub struct Ctx {
     pub twitch: Arc<Twitch>,
     pub requests: Arc<Requests>,
     art: Mutex<VecDeque<(String, Bytes, String)>>,
+    /// The overlay's style, sent to every overlay that's open when it changes.
+    style: broadcast::Sender<Value>,
 }
 
 pub fn router(
@@ -48,7 +51,8 @@ pub fn router(
     twitch: Arc<Twitch>,
     requests: Arc<Requests>,
 ) -> Router {
-    let ctx = Arc::new(Ctx { app, store, spotify, twitch, requests, art: Mutex::new(VecDeque::new()) });
+    let (style, _) = broadcast::channel(8);
+    let ctx = Arc::new(Ctx { app, store, spotify, twitch, requests, art: Mutex::new(VecDeque::new()), style });
     Router::new().fallback(handle).with_state(ctx)
 }
 
@@ -181,6 +185,11 @@ async fn handle(State(ctx): State<Arc<Ctx>>, req: Request) -> Response {
         "/api/now-playing" => send_json(StatusCode::OK, json!(ctx.spotify.refetch().await)),
         "/api/config" => config(&ctx),
         "/events" => events(&ctx),
+        "/style/events" => style_events(&ctx),
+        "/api/style" => match method {
+            Method::POST => save_style(&ctx, req).await,
+            _ => send_json(StatusCode::OK, current_style(&ctx)),
+        },
         "/art" => art(&ctx, &query).await,
         "/login" => login(&ctx),
         "/callback" => callback(&ctx, &query).await,
@@ -301,6 +310,40 @@ fn events(ctx: &Ctx) -> Response {
     // connections being dropped.
     let sse = Sse::new(stream).keep_alive(KeepAlive::new().interval(Duration::from_secs(15)).text("ping"));
     ([(header::CACHE_CONTROL, "no-cache, no-transform")], sse).into_response()
+}
+
+fn current_style(ctx: &Ctx) -> Value {
+    Value::Object(ctx.spotify.settings.read().unwrap().overlay.clone())
+}
+
+/// The overlay's style, live: what it is now, then each change. This is what
+/// lets a change on the setup page show in OBS without touching the source.
+fn style_events(ctx: &Ctx) -> Response {
+    let first = Event::default().retry(Duration::from_secs(3)).data(current_style(ctx).to_string());
+    let later = BroadcastStream::new(ctx.style.subscribe())
+        .filter_map(|s| async move { s.ok().map(|s| Event::default().data(s.to_string())) });
+    let stream = stream::once(async { first }).chain(later).map(Ok::<_, Infallible>);
+    let sse = Sse::new(stream).keep_alive(KeepAlive::new().interval(Duration::from_secs(15)).text("ping"));
+    ([(header::CACHE_CONTROL, "no-cache, no-transform")], sse).into_response()
+}
+
+async fn save_style(ctx: &Ctx, req: Request) -> Response {
+    let body = match read_json(req).await {
+        Ok(body) => body,
+        Err(res) => return res,
+    };
+    let settings = {
+        let mut s = ctx.spotify.settings.write().unwrap();
+        s.overlay = overlay_style(&body);
+        s.clone()
+    };
+    if let Err(e) = ctx.store.save_settings(&settings) {
+        return send_json(StatusCode::INTERNAL_SERVER_ERROR, json!({ "ok": false, "error": e.to_string() }));
+    }
+    let style = Value::Object(settings.overlay);
+    // Nobody listening is fine: the next overlay to open asks for it.
+    let _ = ctx.style.send(style.clone());
+    send_json(StatusCode::OK, json!({ "ok": true, "style": style }))
 }
 
 /// Album art fetched on the overlay's behalf, so it's same-origin and the
