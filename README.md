@@ -136,8 +136,8 @@ app starts. On a Linux desktop with no keyring they stay in the files instead.
 In OBS: **Sources → + → Browser**.
 
 1. **URL** — click **Copy** in the setup page's **05 Output** section and paste
-   it. That URL carries every appearance choice you have made, so copy it again
-   after any change.
+   it. The link never changes: the card's look is saved in the app and the
+   overlay follows it live.
 2. **Width and height** — use the size the setup page reports next to the copy
    field. It is measured off the card the overlay actually rendered, not guessed,
    so it will fit exactly.
@@ -145,9 +145,14 @@ In OBS: **Sources → + → Browser**.
    event stream on every scene switch, and the card comes back blank.
 4. **Custom CSS** — leave it empty. The page is already transparent.
 
-After changing anything in the setup page, right-click the source → **Refresh
-cache of current page**. OBS caches browser sources aggressively and will
-otherwise keep showing the old one.
+Design changes in the setup page show in OBS within a moment, with no refresh.
+If a change makes the card bigger (a larger size, a wider layout), make the
+source bigger to match the size the setup page reports.
+
+**Upgrading from 0.3.x?** Older links carried the style in the URL
+(`http://127.0.0.1:8888/?surface=bleed&…`). They keep working and keep that
+look, but a setting in the URL always wins over the saved one, so the source
+won't follow changes. Paste the plain link over it once.
 
 Tune the card from the setup page while OBS is open — the monitor on the right
 runs the real overlay at the real size, showing your actual playback when
