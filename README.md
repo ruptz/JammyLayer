@@ -18,6 +18,22 @@ apps.
 
 ---
 
+## Requirements
+
+| | |
+|---|---|
+| **OBS** | **31 or newer.** The overlay is styled for the browser OBS 31 embeds; on OBS 30 or older the card may render wrong or not at all. |
+| **Spotify** | Any account to show what's playing. **Premium** only for song requests, which have to add to your queue. |
+| **Windows** | Windows 10 or 11, 64-bit. The tested platform. Uses the Edge WebView2 runtime, which Windows 11 ships with; on Windows 10 the installer fetches it if it's missing. |
+| **macOS** | Apple silicon or Intel. Untested. |
+| **Linux** | x86-64 with WebKitGTK 4.1. Untested. |
+| **Twitch** | Optional, only for song requests from chat. |
+
+JammyLayer has to run on the same computer as OBS: the overlay is only served
+at `127.0.0.1`.
+
+---
+
 ## Setup
 
 Three steps: register an app with Spotify, install this one and connect it, then
@@ -156,7 +172,8 @@ won't follow changes. Paste the plain link over it once.
 
 Tune the card from the setup page while OBS is open — the monitor on the right
 runs the real overlay at the real size, showing your actual playback when
-Spotify is connected.
+Spotify is connected. **Behind** switches what the monitor shows under the card:
+nothing, flat dark, flat bright, or a scene that stands in for real footage.
 
 > **JammyLayer has to be running for the overlay to work.** It is the thing
 > serving that URL, so closing it blanks the source. By default closing the
@@ -311,16 +328,21 @@ themselves are in Credential Manager), and the song request queue in
 `surface` is the material treatment, and it is independent of `layout` and
 `theme` — 3 × 3 × 2 combinations, all previewable from `/setup`.
 
-- **`glass`** — a translucent panel over a blurred, scaled copy of the album
-  art, refracted with `backdrop-filter`. The flat ink tint underneath is a
-  *floor*, not a wash: without it a white or neon sleeve lights the panel
-  brightly enough to swallow the type. Widest padding of the three, because the
-  bloom deliberately spills past the panel.
+- **`glass`** — a see-through pane with the sleeve diffused into it, lit from
+  above. The whole cover is stretched over the pane and blurred until only its
+  light is left, densest at the top edge, nearly clear through the middle so
+  the stream shows through, and gathering again at the bottom. A wash of the
+  sleeve's own deep colour and a halo on the type keep it legible, and the
+  diffused cover is dimmed for bright sleeves (lifted for dark ones on paper)
+  so a white cover settles into smoked glass rather than swallowing the type.
 - **`bare`** — no container at all. Type and artwork sit straight on the
   footage, held legible by a two-part text shadow (a tight dark one for edge
   contrast, a wide soft one as a halo) rather than by a plate.
-- **`bleed`** — the sleeve *is* the background: scaled, blurred, clipped to the
-  card, then covered by a directional scrim. Opaque, so it survives any footage.
+- **`bleed`** — the sleeve *is* the background: the whole cover stretched over
+  the card (not cropped to a strip through its middle), blurred just enough to
+  sit behind type while its shapes still read, then covered by a directional
+  scrim in a near-black of the sleeve's own hue. Opaque, so it survives any
+  footage.
   Saturation carries the colour rather than exposure — darkening the art to make
   room for the scrim is what turns a red sleeve into grey mud.
 
@@ -429,19 +451,18 @@ the overlay.
 | State | JSON files (`settings.json`, `tokens.json`, `twitch.json`, `requests.json`) — no database |
 | Secrets | The system keystore, through LayerKit's `layer-secrets`: Credential Manager, Keychain or the Secret Service |
 
-**Browser target: Chromium 103.** OBS 30.x still embeds CEF/Chromium 103, so
-`overlay.css` avoids `color-mix()`, `:has()`, `oklch()` and CSS nesting. Colours
-are RGB triplets consumed through `rgb(x / a)`. `backdrop-filter`, `filter`,
-`mask-image` and `aspect-ratio` are all fine at that version. Keep it that way —
-the setup page previews in a modern web view, but the overlay has to render in
-OBS.
+**Browser target: OBS 31 and newer.** The overlay has to render in the
+browser OBS embeds, not just in the setup page's web view, so OBS 31 is the
+floor; the older Chromium 103 limits of OBS 30 no longer apply. Colours are
+still RGB triplets consumed through `rgb(x / a)`, so the sleeve-derived values
+can be swapped in from JavaScript as plain numbers.
 
 **The two stylesheets stay separate.** `setup.css` is a spec sheet, not a
 dashboard: a wordmark measured to the exact width of its column, a rule under
 it, and a three-column grid — index, controls, monitor — with no cards anywhere.
 Hairlines and alignment do the separating, every control sits on a common right
 edge, and nothing has a corner radius. `overlay.css` is a broadcast graphic
-pinned to Chromium 103. Don't share tokens between them; they are solving
+rendered by OBS. Don't share tokens between them; they are solving
 different problems for different renderers.
 
 **Type is Archivo and IBM Plex Mono, and the fallback is the point.** Archivo
@@ -476,9 +497,11 @@ and never sees it.
 is composited over video *outside* the page, so the page can never see what is
 behind it and `backdrop-filter` has no footage to blur. What it *can* blur is
 another layer inside the page — which is why the markup is
-`.stage > .frame > (.bloom + .card)`. The bloom is the album art again, scaled
-and blurred; the glass surface refracts that. Real frosted glass over gameplay
-is not achievable in a browser source, by anyone.
+`.stage > .frame > (.bloom + .glass + .card)`. The bloom is the album art
+again, stretched and blurred; the glass pane is a sibling layer, so the card's
+own artwork and type are never inside anything blurred. Real frosted glass over
+gameplay is not achievable in a browser source, by anyone — which is why glass
+is see-through instead, and OBS composites the real footage behind it.
 
 ### Files
 

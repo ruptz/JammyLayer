@@ -74,6 +74,9 @@ fn file(name: &str) -> Option<File> {
         "overlay.js" => (include_bytes!("../../public/overlay.js"), "text/javascript; charset=utf-8"),
         "setup.js" => (include_bytes!("../../public/setup.js"), "text/javascript; charset=utf-8"),
         "logo.png" => (include_bytes!("../../public/logo.png"), "image/png"),
+        // The setup monitor's "Scene" backdrop: pixel art at its true size,
+        // scaled up sharply by the page.
+        "scene.webp" => (include_bytes!("../../public/scene.webp"), "image/webp"),
         // Bundled rather than fetched from Google, so the setup page looks
         // right without a connection.
         "fonts/archivo.woff2" => (include_bytes!("../../public/fonts/archivo.woff2"), "font/woff2"),
@@ -172,7 +175,7 @@ async fn handle(State(ctx): State<Arc<Ctx>>, req: Request) -> Response {
     match path.as_str() {
         "/" | "/overlay" => static_file("overlay.html"),
         "/setup" => static_file("setup.html"),
-        "/overlay.css" | "/overlay.js" | "/setup.css" | "/setup.js" | "/logo.png" => {
+        "/overlay.css" | "/overlay.js" | "/setup.css" | "/setup.js" | "/logo.png" | "/scene.webp" => {
             static_file(&path[1..])
         }
         p if p.starts_with("/fonts/") => static_file(&p[1..]),

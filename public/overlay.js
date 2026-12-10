@@ -87,8 +87,8 @@ function applyParams(saved) {
 
   fixedAccent = parseHex(params.accent);
   if (fixedAccent) document.body.style.setProperty('--accent', fixedAccent.join(' '));
-  else if (lastArt) applyAccent(lastArt); // the theme sets how light the accent is
-  else document.body.style.removeProperty('--accent');
+  // The theme sets how light the art's colours are, so derive them again.
+  applyColours(lastArt);
 }
 
 document.body.dataset.paused = 'false';
@@ -140,26 +140,29 @@ function hslToRgb(h, s, l) {
 
 const HUE_BUCKETS = 24;
 
-/**
- * Pick one colour that represents the artwork. Raw dominant colours are usually
- * muddy or too dark to read, so hue comes from the art but saturation and
- * lightness are pinned to a band that stays legible on the card.
- */
-function accentFromArt(img, theme) {
-  const size = 40;
-  const canvas = document.createElement('canvas');
-  canvas.width = size;
-  canvas.height = size;
-  const ctx = canvas.getContext('2d', { willReadFrequently: true });
-  ctx.drawImage(img, 0, 0, size, size);
+const ART_SIZE = 40;
 
-  let data;
+/** The sleeve's pixels, small: 40×40 is plenty to find its colours. */
+function artPixels(img) {
+  const canvas = document.createElement('canvas');
+  canvas.width = ART_SIZE;
+  canvas.height = ART_SIZE;
+  const ctx = canvas.getContext('2d', { willReadFrequently: true });
+  ctx.drawImage(img, 0, 0, ART_SIZE, ART_SIZE);
   try {
-    data = ctx.getImageData(0, 0, size, size).data;
+    return ctx.getImageData(0, 0, ART_SIZE, ART_SIZE).data;
   } catch {
     return null; // Tainted canvas: art was not served through our proxy.
   }
+}
 
+/**
+ * The sleeve's dominant hue, with its typical saturation, or null when it
+ * is near-black, blown out or grey. Raw dominant colours are
+ * usually muddy or too dark to read, so callers keep only the hue and pin
+ * saturation and lightness to a band that suits where the colour is used.
+ */
+function dominantHue(data) {
   const buckets = Array.from({ length: HUE_BUCKETS }, () => ({ w: 0, x: 0, y: 0, s: 0 }));
   let counted = 0;
 
@@ -208,20 +211,66 @@ function accentFromArt(img, theme) {
   }
   if (weight <= 0) return null;
 
-  const hue = (Math.atan2(y / weight, x / weight) * 180) / Math.PI;
-  const saturation = clamp((saturationSum / weight) * 1.12, 0.5, 0.92);
-  const lightness = theme === 'paper' ? 0.38 : 0.63;
-  return hslToRgb(hue, saturation, lightness);
+  return {
+    hue: (Math.atan2(y / weight, x / weight) * 180) / Math.PI,
+    saturation: saturationSum / weight,
+  };
 }
 
-let lastArt = null; // the decoded sleeve, so a theme change can re-derive its colour
+/**
+ * How much to brighten or dim the diffused sleeve on glass and bleed, from
+ * how bright the sleeve is on average. White type has to read over a mostly
+ * white cover diffused into the pane, and dark type over a black one on
+ * paper, so a bright sleeve settles darker on ink and a dark one lifts on
+ * paper. Everything in between is left close to as it is.
+ */
+function diffuseLevel(data, paper) {
+  let sum = 0;
+  let count = 0;
+  for (let i = 0; i < data.length; i += 4) {
+    if (data[i + 3] < 200) continue;
+    sum += (0.2126 * data[i] + 0.7152 * data[i + 1] + 0.0722 * data[i + 2]) / 255;
+    count += 1;
+  }
+  const mean = count ? sum / count : 0.5;
+  return paper ? clamp(0.62 / Math.max(mean, 0.05), 1, 2.2) : clamp(0.44 / Math.max(mean, 0.05), 0.45, 1);
+}
 
-function applyAccent(img) {
+/**
+ * What the card takes from the sleeve, beyond the sleeve itself:
+ *   accent   one legible colour for the playhead and ticks
+ *   deep     a near-black (on paper, near-white) of the sleeve's main hue, for
+ *            the scrims and halos that hold the type up. Neutral ink over a
+ *            coloured sleeve is what turned it to grey mud.
+ *   diffuse  see diffuseLevel
+ * Accent and deep are null for a sleeve with no colour to speak of, which
+ * keeps the theme's own colours.
+ */
+function coloursFromArt(img, theme) {
+  const data = artPixels(img);
+  if (!data) return null;
+  const paper = theme === 'paper';
+  const whole = dominantHue(data);
+  return {
+    accent: whole && hslToRgb(whole.hue, clamp(whole.saturation * 1.12, 0.5, 0.92), paper ? 0.38 : 0.63),
+    deep: whole && hslToRgb(whole.hue, clamp(whole.saturation, 0.35, 0.6), paper ? 0.94 : 0.1),
+    diffuse: diffuseLevel(data, paper),
+  };
+}
+
+let lastArt = null; // the decoded sleeve, so a theme change can re-derive its colours
+
+const COLOUR_VARS = { accent: '--accent', deep: '--deep', diffuse: '--diffuse' };
+
+function applyColours(img) {
   lastArt = img;
-  if (fixedAccent) return;
-  const rgb = accentFromArt(img, params.theme);
-  if (rgb) document.body.style.setProperty('--accent', rgb.join(' '));
-  else document.body.style.removeProperty('--accent');
+  const colours = img ? coloursFromArt(img, params.theme) : null;
+  for (const [key, name] of Object.entries(COLOUR_VARS)) {
+    if (key === 'accent' && fixedAccent) continue;
+    const value = colours?.[key];
+    if (value == null) document.body.style.removeProperty(name);
+    else document.body.style.setProperty(name, Array.isArray(value) ? value.join(' ') : value.toFixed(3));
+  }
 }
 
 // ------------------------------------------------------------------- tick ruler
@@ -370,7 +419,7 @@ let frontLayer = artA;
 
 function setArt(url) {
   if (!url) {
-    lastArt = null;
+    applyColours(null);
     artEl.classList.add('is-empty');
     artA.classList.remove('is-front');
     artB.classList.remove('is-front');
@@ -396,7 +445,7 @@ function setArt(url) {
     bloomEl.style.backgroundImage = `url("${proxied}")`;
     bloomEl.classList.add('is-lit');
 
-    applyAccent(loader);
+    applyColours(loader);
   });
   loader.addEventListener('error', () => {
     artEl.classList.add('is-empty');
